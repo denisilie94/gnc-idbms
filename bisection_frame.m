@@ -2,17 +2,24 @@ function [Fbest, coh_best, iter_total_count] = bisection_frame(mu_min, mu_max, .
                                      nr_it_bis, m, n, K, gamma0, rho, search_it, ...
                                      tol_stop, btype, p, verbose)
 %BISECTION_FRAME  Best-coherence frame design by bisection on the target.
-%  A solve (idb_frame) is run at the middle of the current coherence interval.
-%  The design counts as a success when the achieved coherence comes within
-%  10*tol_stop of the target, in which case the upper end of the interval is
-%  lowered; otherwise the lower end is raised.
+%  A solve is run at the middle of the current coherence interval. The design
+%  counts as a success when the achieved coherence comes within 10*tol_stop of
+%  the target, in which case the upper end of the interval is lowered;
+%  otherwise the lower end is raised.
+%
+%  The solver is chosen by the type of btype: a barrier name selects the
+%  two-term methods through idb_frame, a function handle selects the
+%  single-term IMSQ objective through imsq_frame, with the handle being the
+%  atom gradient. The bisection itself is identical either way, so the two
+%  families remain directly comparable.
 %
 %  Input:
 %    mu_min, mu_max - initial search interval for the target coherence
 %    nr_it_bis      - maximum number of bisection steps
 %    m, n           - frame size
 %    K, gamma0, rho, search_it, tol_stop - idb_frame parameters
-%    btype, p       - barrier name and parameters (see idb_frame)
+%    btype, p       - barrier name and parameters (see idb_frame), or the atom
+%                     gradient handle and its parameters (see imsq_frame)
 %    verbose        - print per-bisection progress (default false)
 %  Output:
 %    Fbest, coh_best  - best frame found and its mutual coherence
@@ -27,7 +34,13 @@ function [Fbest, coh_best, iter_total_count] = bisection_frame(mu_min, mu_max, .
     for i_bis = 1 : nr_it_bis
         mu = (mu_min + mu_max)/2;
 
-        [F, coh] = idb_frame(m, n, mu, K, gamma0, rho, search_it, tol_stop, btype, p);
+        if isa(btype, 'function_handle')
+            [F, coh] = imsq_frame(m, n, mu, K, gamma0, rho, search_it, ...
+                                  tol_stop, btype, p);
+        else
+            [F, coh] = idb_frame(m, n, mu, K, gamma0, rho, search_it, ...
+                                 tol_stop, btype, p);
+        end
         iter_total_count = iter_total_count + length(coh);
         coh_crt = min(coh);
 

@@ -1,8 +1,8 @@
-# code/ — MATLAB source for reproducing the incoherent-frame experiments
+# MATLAB source for reproducing the incoherent-frame experiments
 
-Self-contained MATLAB implementation of the three methods compared in the paper:
-**IDB**, **GNC-IDBMS** (with and without momentum) and **TAAP**.
-Requires base MATLAB only — no toolboxes.
+Self-contained MATLAB implementation of the compared methods: **IDB**,
+**GNC-IDBMS** (with and without momentum), **TAAP**, and **IMSQ** (with and
+without momentum). Requires base MATLAB only — no toolboxes.
 
 ## Quick start
 
@@ -12,7 +12,7 @@ Open `run_experiment.m`, edit the configuration block, and run it:
 frames  = [ 90 100        % one [m n] pair per row
             64 256
             23 500 ];
-methods = {'idb', 'idbms', 'idbms_mom', 'taap'};
+methods = {'idb', 'idbms', 'idbms_mom', 'taap', 'imsq', 'imsq_mom'};
 seed    = 0;
 ```
 
@@ -35,6 +35,8 @@ addpath('code');
 | `idbms` | **GNC-IDBMS**: the hinge is replaced by an annealed multi-similarity (log-sum-exp) barrier, `c = beta*mu` run from 2 to 500, `lambda = 12`. Best for `n/m <~ 3`. |
 | `idbms_mom` | GNC-IDBMS plus per-atom heavy-ball momentum `0.6` with adaptive restart. Best for `n/m >~ 4`. |
 | `taap` | Targeted Accelerated Alternating Projections, with the authors' settings. |
+| `imsq` | **IMSQ**: both terms collapsed into one weighted quadratic, `w_i = e^{beta(|v_i| - mu)}`, with the Welch clamp. Same `c: 2 -> 500` anneal as `idbms`, no barrier and no `lambda`. Best for `n/m <~ 2`. |
+| `imsq_mom` | IMSQ plus per-atom heavy-ball momentum `0.6` with adaptive restart, at half the step size. Best for `n/m >~ 2`. |
 
 Aliases `gnc` and `gnc_mom` map to `idbms` and `idbms_mom`.
 
@@ -47,6 +49,8 @@ idb_frame.m          block-coordinate solver (barrier, GNC annealing, momentum)
 bisection_frame.m    bisection on the target coherence
 frame_grad_idb.m     IDB gradient: weighted quadratic + hinge barrier
 frame_grad_idbms.m   GNC-IDBMS gradient: quadratic + multi-similarity barrier
+imsq_frame.m         block-coordinate solver for the single-term objective
+frame_grad_imsq.m    IMSQ gradient: one weighted quadratic, with the Welch clamp
 stable_softmax.m     numerically stable softmax used by the barrier
 taap.m               TAAP (port of the authors' reference implementation)
 taap_bound.m         composite coherence lower bound used by TAAP
@@ -89,6 +93,68 @@ directions and with neither one ahead: four of the six differences are at the
 1e-5 level, i.e. within the spread the fifth decimal already shows between
 machines. The barrier reshapes the Gram matrix over the first sweeps and does
 not remember where it started.
+
+## IMSQ
+
+IDB and GNC-IDBMS both minimise a weighted quadratic **plus** a separate
+barrier. IMSQ collapses the two into one, by carrying the multi-similarity
+exponential scores inside the weight matrix of the quadratic:
+
+```
+IDB     f_j(d) = 1/2 sum_i w_i (d_i'd)^2 + lambda B(d),  w_i = max(|v_i|/mu, 1)
+IMSQ    f_j(d) = 1/2 sum_i w_i (d_i'd)^2,                w_i = e^{beta(|v_i|-mu)}
+```
+
+with `w` frozen when the gradient is taken, so `g = F(w .* v)`. Normalised,
+`sum_i w~_i v_i^2` is the expectation of `v^2` under a Boltzmann distribution
+over the pairs, with the worst pair as the ground state and `beta` as inverse
+temperature. Annealing `beta` therefore sweeps the single term from the plain
+unweighted quadratic — the frame potential, minimised by tight frames — toward
+the coherence itself. The anneal is the same one `idbms` uses, `c = beta*mu`
+from 2 to 500; there is no barrier and no `lambda` to set.
+
+**The Welch clamp.** At high `beta` the weights of well-separated pairs vanish
+and the objective keeps no global restoring force, which is the one thing the
+two-term formulation still has. Adding a constant to the weights restores it,
+and an additive constant *is* a clamp on the energies from below:
+
+```
+e^{b(|v_i|-smax)} + e^{b(s0-smax)}  ~=  e^{b(max(|v_i|,s0)-smax)}
+```
+
+Taking `s0 = mu_W`, the Welch bound, says a pair is never rewarded for beating
+a bound no frame can beat for every pair at once — pushing one pair below it
+only steals coherence from its neighbours. That gives
+
+```
+phi = e^{beta(mu_W - smax)} = e^{-c G},   c = beta*mu_W,   G = smax/mu_W - 1
+```
+
+with **no free parameter and no schedule**. It anneals itself as `beta` ramps
+and the atom's relative Welch gap `G` closes, and it gates itself on `n/m`:
+where that gap is wide, as at high redundancy, `phi` underflows and the clamp
+switches off.
+
+**Step size and which variant.** `gamma0` follows a fixed two-branch rule —
+`1` for `n/m < 2`, `0.5` otherwise — in the same spirit as IDB's `n/m` rule for
+`lambda`; nothing is tuned per size. Use plain `imsq` near the square case and
+`imsq_mom` from `n/m = 2` upward, the same switch and the same direction as
+between `idbms` and `idbms_mom`. Momentum at the *full* step degrades the
+method; halving the step is what makes it pay, because the failure mode is the
+size of `gamma*||g||` rather than momentum itself.
+
+**One configuration needs care.** At `20 x 5000` the rule's step of `0.5` is far
+too large: plain `imsq` fails in the first bisection round and returns a
+collapsed frame near coherence 1, which `imsq_frame` warns about. `imsq_mom`,
+at half the step, is the variant for that size. A step near `2m/n` also
+recovers a valid design if plain IMSQ is wanted there:
+
+```matlab
+[~, mu] = design_frame('imsq', 20, 5000, 'seed', 0, 'gamma0', 0.008);
+```
+
+This is the same kind of per-size step exception the published tables already
+make for IDB at that configuration.
 
 ## Citing
 

@@ -10,7 +10,14 @@
 %    'idbms'      GNC-IDBMS: IDB quadratic + annealed multi-similarity barrier
 %    'idbms_mom'  GNC-IDBMS with per-atom heavy-ball momentum
 %    'taap'       Targeted Accelerated Alternating Projections
+%    'imsq'       IMSQ: the two terms collapsed into a single weighted
+%                 quadratic with the Welch clamp; no barrier, no lambda
+%    'imsq_mom'   IMSQ with per-atom heavy-ball momentum, at half the step
 %  Aliases: 'gnc' = 'idbms', 'gnc_mom' = 'idbms_mom'.
+%
+%  Use plain 'imsq' near the square case and 'imsq_mom' from n/m = 2 upward,
+%  the same switch as between 'idbms' and 'idbms_mom'. At 20 x 5000 the step
+%  rule does not suit plain 'imsq' and it collapses; see the README.
 %
 %  Requires only base MATLAB (no toolboxes).
 
@@ -20,21 +27,20 @@ addpath(fileparts(mfilename('fullpath')));
 %% ============================ CONFIGURATION ============================
 
 % Frame sizes, one [m n] pair per row. Add or remove rows freely.
-% The default is a small, fast sanity check: it takes about 25 s in total and
+% The default is a small, fast sanity check: it takes about 40 s in total and
 % reproduces the published FLIP row 50 x 60 (idb 0.0624, idbms 0.06182,
-% idbms_mom 0.06280, taap 0.06303). With init = 'untf' below the same row
-% comes out as 0.06233, 0.06170, 0.06261, 0.06313.
+% idbms_mom 0.06280, taap 0.06303, imsq 0.06128, imsq_mom 0.06217).
 frames = [ 50   60 ];   % FLIP, near square (n/m = 1.2)
 
 % Further published sizes; uncomment to reproduce more of the tables. Run time
 % grows quickly with n, from seconds at 64 x 128 to hours in the last rows.
-% frames = [ 50   60      % FLIP,  near square       -> idbms wins
-%            64  128      % CPM,   n/m = 2           -> idbms wins
-%            64  256      % CPM,   n/m = 4           -> idbms_mom wins
-%            23  500 ];   % TELET, n/m = 21.7        -> idbms_mom wins
+% frames = [ 50   60      % FLIP,  near square       -> imsq wins
+%            64  128      % CPM,   n/m = 2           -> imsq wins
+%            64  256      % CPM,   n/m = 4           -> imsq_mom wins
+%            23  500 ];   % TELET, n/m = 21.7        -> imsq_mom wins
 
 % Methods to run (any subset, in any order).
-methods = {'idb', 'idbms', 'idbms_mom', 'taap'};
+methods = {'idb', 'idbms', 'idbms_mom', 'taap', 'imsq', 'imsq_mom'};
 
 seed    = 0;        % RNG seed for the random initial frame
 init    = 'randn';  % initial frame: 'randn' (published tables) or 'untf'

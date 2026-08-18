@@ -1,5 +1,5 @@
 function [F, mu, info] = design_frame(method, m, n, varargin)
-%DESIGN_FRAME  Design an incoherent m x n frame with one of the four methods.
+%DESIGN_FRAME  Design an incoherent m x n frame with one of the compared methods.
 %  This is the single place where the tuned recipe of each method is defined.
 %
 %  [F, mu]       = design_frame(method, m, n)
@@ -14,9 +14,21 @@ function [F, mu, info] = design_frame(method, m, n, varargin)
 %                 lambda = 12.                       [best for n/m <~ 3]
 %    'idbms_mom'  GNC-IDBMS plus per-atom heavy-ball momentum 0.6 with adaptive
 %                 restart.                           [best for n/m >~ 4]
+%    'imsq'       IMSQ: the two terms collapsed into a single weighted
+%                 quadratic, w_i = e^{beta(|v_i| - mu)}, with the Welch clamp.
+%                 Same c: 2 -> 500 anneal as IDBMS, no barrier and no barrier
+%                 weight.                             [best for n/m <~ 2]
+%    'imsq_mom'   IMSQ plus per-atom heavy-ball momentum 0.6 with adaptive
+%                 restart, at half the step size.     [best for n/m >~ 2]
 %    'taap'       Targeted Accelerated Alternating Projections, authors'
 %                 settings.
 %  Aliases: 'gnc' = 'idbms', 'gnc_mom' = 'idbms_mom'.
+%
+%  The IMSQ step size follows a fixed two-branch rule, gamma0 = 1 for n/m < 2
+%  and 0.5 otherwise, in the same spirit as IDB's n/m rule for lambda; nothing
+%  is tuned per size. The one configuration it does not suit is 20 x 5000,
+%  where plain 'imsq' collapses and 'imsq_mom' is the variant to use; see the
+%  README.
 %
 %  Name/value options (defaults):
 %    'seed'    (0)      RNG seed for the random initial frame
@@ -101,9 +113,24 @@ function [F, mu, info] = design_frame(method, m, n, varargin)
             btype = 'IDBMS'; g0 = 0.1;
             info.lambda = 12; info.bsched = p.bsched; info.momentum = 0.6;
 
+        case {'imsq','imsq_mom'}
+            % Single term: no lambda, and the gradient handle stands in for the
+            % barrier name. bound reaches frame_grad_imsq as the clamp point.
+            p = struct('bsched', gnc_schedule(bound), 'bound', bound);
+            p.beta = p.bsched(1);
+            btype = @frame_grad_imsq;
+            if nm < 2, g0 = 1; else, g0 = 0.5; end   % the two-branch step rule
+            if strcmpi(method, 'imsq_mom')
+                p.momentum = 0.6;  p.mom_restart = true;
+                g0 = g0/2;                % momentum pays only at a halved step
+                info.momentum = 0.6;
+            end
+            info.bsched = p.bsched;
+
         otherwise
             error('design_frame:unknownMethod', ...
-                  'unknown method "%s" (idb | idbms | idbms_mom | taap)', method);
+                  ['unknown method "%s" ' ...
+                   '(idb | idbms | idbms_mom | imsq | imsq_mom | taap)'], method);
     end
 
     % the published special case for the extreme 20 x 5000 configuration
