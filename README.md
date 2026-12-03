@@ -42,6 +42,7 @@ Aliases `gnc` and `gnc_mom` map to `idbms` and `idbms_mom`.
 
 ```
 run_experiment.m     single driver: set frame sizes + methods, then run
+run_ablation.m       ablation of annealing and momentum (six variants)
 design_frame.m       method dispatcher; the tuned recipes live here
 idb_frame.m          block-coordinate solver (barrier, GNC annealing, momentum)
 bisection_frame.m    bisection on the target coherence
@@ -70,6 +71,19 @@ Note that results can move by a few units in the fifth decimal between machines
 or thread counts: the solver is chaotic, so the different summation order of a
 different BLAS reduction is amplified by the bisection. The ordering of the
 methods is unaffected.
+
+## Ablation
+
+`run_ablation.m` separates the two ingredients of GNC-IDBMS: the annealing of
+the barrier temperature and the per-atom momentum. For each frame size it runs
+six variants: IDB, with and without momentum; the multi-similarity barrier at
+the fixed temperature `c = 500`, i.e. GNC-IDBMS without annealing, with and
+without momentum; and GNC-IDBMS, with and without momentum. Momentum is always
+`0.6` with the adaptive restart, and every run follows the protocol above.
+
+The default configuration is a quick check at 50 x 60; the sizes of the
+ablation reported in the paper are listed, commented, in the configuration
+block. Each run is appended to `ablation.csv` as soon as it finishes.
 
 ## Initialisation
 
